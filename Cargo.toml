@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = ["crates/axvora-integration", "crates/axvora-storage"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+readme = "README.md"
+rust-version = "1.94"
+
+[workspace.dependencies]
+async-trait = "0.1"
+axvora-integration = { path = "crates/axvora-integration", version = "0.1", default-features = false }
+axvora-tenancy = { version = "0.1", default-features = false }
+bytes = "1"
+futures-util = "0.3"
+hmac = "0.12"
+jiff = { version = "1.1", features = ["serde"] }
+quick-xml = "0.42"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"

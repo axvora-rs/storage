@@ -1,0 +1,23 @@
+[package]
+name = "axvora-integration"
+version.workspace = true
+repository = "https://github.com/axvora-rs/storage"
+documentation = "https://docs.rs/axvora-integration"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+description = "Outbound integration contracts with retries, backoff, and HMAC signing for AXVORA."
+
+[dependencies]
+async-trait.workspace = true
+jiff.workspace = true
+hmac.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
