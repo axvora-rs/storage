@@ -1,0 +1,44 @@
+[package]
+name = "axvora-storage"
+version.workspace = true
+repository = "https://github.com/axvora-rs/storage"
+documentation = "https://docs.rs/axvora-storage"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+description = "Streaming object storage contracts and a local filesystem provider for AXVORA."
+
+[dependencies]
+base64ct = { version = "1.8.3", default-features = false, features = ["alloc"], optional = true }
+async-trait.workspace = true
+cap-std = "4.0.3"
+cap-tempfile = "4.0.3"
+axvora-integration = { workspace = true, optional = true }
+axvora-tenancy = { workspace = true }
+bytes.workspace = true
+jiff.workspace = true
+futures-util.workspace = true
+hmac = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process"] }
+
+[features]
+default = []
+s3 = ["dep:reqwest", "dep:axvora-integration", "dep:quick-xml", "dep:sha2", "dep:url"]
+azure = ["dep:base64ct", "dep:reqwest", "dep:hmac", "dep:sha2", "dep:quick-xml", "dep:url"]
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

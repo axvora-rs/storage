@@ -1,0 +1,61 @@
+name: Storage provider conformance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provider-conformance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: storage
+          persist-credentials: false
+      - name: Install Rust and Azure SDK
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          python3 -m venv "$RUNNER_TEMP/azure-sdk"
+          "$RUNNER_TEMP/azure-sdk/bin/python" -m pip install -r storage/.github/provider-ci/requirements-azure.txt
+      - name: Start disposable Azurite and MinIO
+        shell: bash
+        env:
+          MINIO_ROOT_USER: axvora-ci-${{ github.run_id }}
+          MINIO_ROOT_PASSWORD: axvora-ci-s3-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          azure="axvora-azure-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          s3="axvora-s3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker run --detach --rm --name "$azure" --publish 127.0.0.1::10000 \
+            mcr.microsoft.com/azure-storage/azurite@sha256:2628ee10a72833cc344b9d194cd8b245543892b307d16cf26a2cf55a15b816af \
+            azurite-blob --blobHost 0.0.0.0 >/dev/null
+          docker run --detach --rm --name "$s3" --publish 127.0.0.1::9000 \
+            --tmpfs /data:rw,mode=1777 --env MINIO_ROOT_USER --env MINIO_ROOT_PASSWORD \
+            cgr.dev/chainguard/minio@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589 \
+            server /data --address :9000 >/dev/null
+          azure_port=$(docker port "$azure" 10000/tcp)
+          s3_port=$(docker port "$s3" 9000/tcp)
+          {
+            echo "AXVORA_CI_AZURE_PORT=${azure_port##*:}"
+            echo "AXVORA_CI_S3_PORT=${s3_port##*:}"
+          } >> "$GITHUB_ENV"
+      - name: Test disposable Azurite and S3 providers
+        env:
+          AXVORA_CI_S3_ACCESS_KEY: axvora-ci-${{ github.run_id }}
+          AXVORA_CI_S3_SECRET_KEY: axvora-ci-s3-${{ github.run_id }}-${{ github.run_attempt }}
+        run: '"$RUNNER_TEMP/azure-sdk/bin/python" storage/.github/provider-ci/provider_conformance.py --repo storage'
+      - name: Remove disposable providers
+        if: always()
+        run: |
+          docker rm -f "axvora-azure-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >/dev/null 2>&1 || true
+          docker rm -f "axvora-s3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >/dev/null 2>&1 || true
