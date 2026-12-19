@@ -12,7 +12,7 @@ rust-version = "1.94"
 [workspace.dependencies]
 async-trait = "0.1"
 axvora-integration = { path = "crates/axvora-integration", version = "0.0.1", default-features = false }
-axvora-tenancy = { version = "0.0.1", git = "https://github.com/axvora-rs/identity", rev = "7e285f217e488218657a03d194be99c5ed6b309e", default-features = false }
+axvora-tenancy = { version = "0.0.1", git = "https://github.com/axvora-rs/identity", rev = "7121bc6801990c7e6c59cd635e9431c451925ace", default-features = false }
 bytes = "1"
 futures-util = "0.3"
 hmac = "0.12"
