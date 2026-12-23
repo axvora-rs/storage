@@ -17,7 +17,7 @@
 
 Streaming object storage contracts, filesystem storage, and opt-in S3/Azure providers for AXVORA.
 
-## Install (pin 0.2.1 explicitly)
+## Install
 
 ```toml
 [dependencies]
@@ -26,17 +26,6 @@ axvora-integration = "0.2.1"  # outbound signing, retries, HMAC contracts
 ```
 
 Requires Rust 1.94 or newer. Pre-1.0: APIs may change between minor releases.
-The authoritative ecosystem line is `0.2.1`; pin it explicitly — a bare
-`cargo add` resolves the historical `0.2.0` artifact, a premature release kept
-only for transparency. Until `0.2.1` is published (publication requires
-separate authorization), pin the Git revision. This checkout's history carries
-the local `v0.0.1` tag; see [CHANGELOG.md](CHANGELOG.md) and the
-[version policy](https://github.com/axvora-rs/axvora/blob/master/docs/version-policy.md)
-(branch `master`, unreleased).
-
-## Local ecosystem build
-
-The ecosystem root Cargo configuration patches the git-pinned tenancy package to the local `identity` checkout for cross-repository development. Outbound signing primitives are part of this repository through `axvora-integration`.
 
 ## Verification
 
