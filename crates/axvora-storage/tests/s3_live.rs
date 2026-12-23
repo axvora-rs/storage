@@ -4,9 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axvora_integration::sigv4::SigningKey;
 use axvora_storage::{
-    ObjectKey, ObjectStore, bytes_stream,
+    ObjectKey, ObjectStore, StorageError, TenantObjectStore, bytes_stream,
     s3::{S3Config, S3Store, build_request},
 };
+use axvora_tenancy::TenantId;
 use futures_util::StreamExt as _;
 use jiff::Timestamp;
 
@@ -113,5 +114,79 @@ async fn s3_store_round_trips_against_minio() -> Result<(), Box<dyn std::error::
         store.get(&multipart_key).await,
         Err(axvora_storage::StorageError::NotFound(_))
     ));
+    Ok(())
+}
+
+async fn read_all(
+    store: &impl ObjectStore,
+    key: &ObjectKey,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let (_, mut body) = store.get(key).await?;
+    let mut output = Vec::new();
+    while let Some(chunk) = body.next().await {
+        output.extend_from_slice(&chunk?);
+    }
+    Ok(output)
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable S3-compatible server with bucket creation"]
+async fn tenant_views_are_isolated_against_minio() -> Result<(), Box<dyn std::error::Error>> {
+    let suffix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let bucket = format!("axvora-tenant-{}-{suffix}", std::process::id());
+    let config = S3Config::new(
+        format!("http://127.0.0.1:{}", test_port()?),
+        "us-east-1",
+        bucket,
+        SigningKey::new(test_access_key()?, test_secret_key()?)?,
+    )?
+    .with_insecure_endpoint();
+
+    let create_bucket = build_request(
+        &config,
+        "PUT",
+        "",
+        &[],
+        None,
+        EMPTY_SHA256,
+        Timestamp::now(),
+    )?;
+    let mut request = reqwest::Client::new().put(&create_bucket.url);
+    for (name, value) in &create_bucket.headers {
+        request = request.header(name, value);
+    }
+    let response = request.send().await?;
+    assert!(response.status().is_success(), "bucket creation failed");
+
+    let acme = TenantObjectStore::new(S3Store::new(config.clone())?, TenantId::new("acme")?);
+    let globex = TenantObjectStore::new(S3Store::new(config)?, TenantId::new("globex")?);
+    let key = ObjectKey::new("shared/report.txt")?;
+
+    acme.put(
+        &key,
+        Some("text/plain"),
+        bytes_stream(b"acme-report".as_slice()),
+    )
+    .await?;
+    globex
+        .put(
+            &key,
+            Some("text/plain"),
+            bytes_stream(b"globex-report".as_slice()),
+        )
+        .await?;
+
+    assert_eq!(read_all(&acme, &key).await?, b"acme-report");
+    assert_eq!(read_all(&globex, &key).await?, b"globex-report");
+    let listed = acme.list(None).await?;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].key, key.as_str());
+
+    acme.delete(&key).await?;
+    assert!(matches!(
+        acme.get(&key).await,
+        Err(StorageError::NotFound(_))
+    ));
+    assert_eq!(read_all(&globex, &key).await?, b"globex-report");
     Ok(())
 }
