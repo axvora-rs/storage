@@ -22,6 +22,7 @@ use jiff::Timestamp;
 use tokio_util::io::ReaderStream;
 
 mod error;
+pub mod lifecycle;
 mod local_write;
 pub use error::StorageError;
 

@@ -29,6 +29,13 @@ pub enum StorageError {
     Cancelled,
     #[error("storage store is shutting down")]
     ShuttingDown,
+    #[error("storage {operation} exceeded its {limit} limit")]
+    LimitExceeded {
+        operation: &'static str,
+        limit: &'static str,
+    },
+    #[error("deletion confirmation does not match the requested scope")]
+    ConfirmationRequired,
     #[error("{operation}; multipart cleanup also failed: {cleanup}")]
     CleanupFailed {
         #[source]
@@ -49,6 +56,12 @@ impl fmt::Debug for StorageError {
                 .finish_non_exhaustive(),
             Self::Cancelled => formatter.write_str("Cancelled"),
             Self::ShuttingDown => formatter.write_str("ShuttingDown"),
+            Self::LimitExceeded { operation, limit } => formatter
+                .debug_struct("LimitExceeded")
+                .field("operation", operation)
+                .field("limit", limit)
+                .finish(),
+            Self::ConfirmationRequired => formatter.write_str("ConfirmationRequired"),
             Self::CleanupFailed { operation, cleanup } => formatter
                 .debug_struct("CleanupFailed")
                 .field("operation", operation)
