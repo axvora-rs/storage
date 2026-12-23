@@ -1,5 +1,6 @@
 use crate::{ObjectKey, ObjectMeta, ObjectStore, StorageError};
 
+use super::LifecycleError;
 use super::matches_prefix;
 
 /// Bounds and protected prefixes applied to every deletion run.
@@ -134,9 +135,9 @@ pub async fn delete_prefix<S: ObjectStore>(
     request: &DeletionRequest<'_>,
     policy: &DeletionPolicy,
     audit: &dyn DeletionAudit,
-) -> Result<DeletionReport, StorageError> {
+) -> Result<DeletionReport, LifecycleError> {
     if request.prefix.is_empty() || request.confirmation != request.prefix {
-        return Err(StorageError::ConfirmationRequired);
+        return Err(LifecycleError::ConfirmationRequired);
     }
     // Reject traversal or malformed prefixes before touching the store.
     ObjectKey::new(request.prefix.trim_end_matches('/').to_owned())?;
@@ -156,7 +157,7 @@ pub async fn delete_objects<S: ObjectStore>(
     policy: &DeletionPolicy,
     dry_run: bool,
     audit: &dyn DeletionAudit,
-) -> Result<DeletionReport, StorageError> {
+) -> Result<DeletionReport, LifecycleError> {
     let mut report = DeletionReport::default();
     let mut selected = Vec::new();
     let mut bytes = 0u64;
@@ -173,13 +174,13 @@ pub async fn delete_objects<S: ObjectStore>(
         selected.push(object);
     }
     if selected.len() > policy.max_objects {
-        return Err(StorageError::LimitExceeded {
+        return Err(LifecycleError::LimitExceeded {
             operation: "delete objects",
             limit: "objects",
         });
     }
     if bytes > policy.max_bytes {
-        return Err(StorageError::LimitExceeded {
+        return Err(LifecycleError::LimitExceeded {
             operation: "delete objects",
             limit: "bytes",
         });
@@ -206,7 +207,7 @@ pub async fn delete_objects<S: ObjectStore>(
                 report.already_absent += 1;
                 DeleteOutcome::AlreadyAbsent
             }
-            Err(error) => return Err(error),
+            Err(error) => return Err(LifecycleError::Storage(error)),
         };
         audit.record(DeletionEvent {
             key: &object.key,

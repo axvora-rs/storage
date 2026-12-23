@@ -7,6 +7,7 @@
 //! Metadata without a modification time is never expired automatically.
 
 mod deletion;
+mod error;
 mod export;
 mod retention;
 
@@ -14,6 +15,7 @@ pub use deletion::{
     DeleteOutcome, DeletionAudit, DeletionEvent, DeletionPolicy, DeletionReport, DeletionRequest,
     NoopAudit, delete_objects, delete_prefix,
 };
+pub use error::LifecycleError;
 pub use export::{ExportLimits, ExportReport, export_prefix};
 pub use retention::{RetentionPlan, RetentionPolicy, RetentionReport, enforce_retention};
 

@@ -329,7 +329,7 @@ async fn retention_bounds_block_before_any_deletion() {
 
     assert!(matches!(
         error,
-        StorageError::LimitExceeded {
+        LifecycleError::LimitExceeded {
             operation: "delete objects",
             limit: "objects"
         }
@@ -354,7 +354,7 @@ async fn deletion_requires_matching_confirmation() {
     .err()
     .unwrap_or_else(|| panic!("expected a confirmation error"));
 
-    assert!(matches!(error, StorageError::ConfirmationRequired));
+    assert!(matches!(error, LifecycleError::ConfirmationRequired));
     assert_eq!(store.keys(), ["tenants/acme/report"]);
     assert!(audit.outcomes().is_empty());
 }
@@ -432,10 +432,10 @@ async fn deletion_surfaces_provider_errors() {
 
     assert!(matches!(
         error,
-        StorageError::Io {
+        LifecycleError::Storage(StorageError::Io {
             operation: "delete object",
             ..
-        }
+        })
     ));
     assert_eq!(store.keys(), ["tenants/acme/b"]);
     assert_eq!(audit.outcome_count("deleted"), 1);
@@ -490,7 +490,7 @@ async fn export_rejects_oversized_selection_before_copying() {
 
     assert!(matches!(
         error,
-        StorageError::LimitExceeded {
+        LifecycleError::LimitExceeded {
             operation: "export prefix",
             limit: "objects"
         }
@@ -513,10 +513,10 @@ async fn export_aborts_on_read_failure() {
 
     assert!(matches!(
         error,
-        StorageError::Io {
+        LifecycleError::Storage(StorageError::Io {
             operation: "read object",
             ..
-        }
+        })
     ));
     assert_eq!(destination.keys(), ["reports/a"]);
 }

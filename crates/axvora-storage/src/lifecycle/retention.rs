@@ -1,7 +1,8 @@
 use jiff::{SignedDuration, Timestamp};
 
-use crate::{ObjectMeta, ObjectStore, StorageError};
+use crate::{ObjectMeta, ObjectStore};
 
+use super::LifecycleError;
 use super::deletion::{DeletionAudit, DeletionPolicy, DeletionReport, delete_objects};
 use super::matches_prefix;
 
@@ -107,7 +108,7 @@ pub async fn enforce_retention<S: ObjectStore>(
     limits: &DeletionPolicy,
     dry_run: bool,
     audit: &dyn DeletionAudit,
-) -> Result<RetentionReport, StorageError> {
+) -> Result<RetentionReport, LifecycleError> {
     let listed = store.list(prefix).await?;
     let objects: Vec<ObjectMeta> = match prefix {
         Some(prefix) => listed

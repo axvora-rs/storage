@@ -1,4 +1,6 @@
-use crate::{ObjectKey, ObjectStore, StorageError};
+use crate::{ObjectKey, ObjectStore};
+
+use super::LifecycleError;
 
 /// Bounds for one export. The selection is validated before anything is
 /// copied, so an oversized export never starts.
@@ -45,7 +47,7 @@ pub async fn export_prefix<S: ObjectStore, D: ObjectStore>(
     destination: &D,
     prefix: Option<&str>,
     limits: &ExportLimits,
-) -> Result<ExportReport, StorageError> {
+) -> Result<ExportReport, LifecycleError> {
     let mut objects = source.list(prefix).await?;
     if let Some(prefix) = prefix {
         objects.retain(|object| object.key.starts_with(prefix));
@@ -55,13 +57,13 @@ pub async fn export_prefix<S: ObjectStore, D: ObjectStore>(
         .iter()
         .fold(0u64, |total, object| total.saturating_add(object.size));
     if objects.len() > limits.max_objects {
-        return Err(StorageError::LimitExceeded {
+        return Err(LifecycleError::LimitExceeded {
             operation: "export prefix",
             limit: "objects",
         });
     }
     if bytes > limits.max_bytes {
-        return Err(StorageError::LimitExceeded {
+        return Err(LifecycleError::LimitExceeded {
             operation: "export prefix",
             limit: "bytes",
         });

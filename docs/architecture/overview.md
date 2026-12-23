@@ -164,10 +164,11 @@ never expired automatically.
   chunks, not only from a declared `Content-Length`.
 - **Error model.** `StorageError` (`src/error.rs`) is a cloneable enum:
   `InvalidKey`, `InvalidRoot`, `NotFound`, `Io { operation, source }`,
-  `Cancelled`, `ShuttingDown`, `LimitExceeded { operation, limit }`,
-  `ConfirmationRequired`, and `CleanupFailed { operation, cleanup }`. Provider
-  causes are preserved as `#[source]`; `Display` and `Debug` redact keys, paths,
-  and provider errors.
+  `Cancelled`, `ShuttingDown`, and `CleanupFailed { operation, cleanup }`.
+  Lifecycle APIs return `LifecycleError` with `LimitExceeded`,
+  `ConfirmationRequired`, and `Storage(StorageError)` for underlying store
+  failures. Provider causes are preserved as `#[source]`; `Display` and `Debug`
+  redact keys, paths, and provider errors.
 - **Cancellation and shutdown.** S3 uploads observe a cancellation channel and
   signal it when the caller future is dropped; `shutdown` sets a
   shutting-down state, closes the permit pool, and joins workers.
