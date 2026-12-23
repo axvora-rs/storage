@@ -1,7 +1,7 @@
 use super::UploadedPart;
 use jiff::Timestamp;
 mod document;
-use document::{invalid, Document};
+use document::{Document, invalid};
 use sha2::{Digest, Sha256};
 
 use crate::{ObjectKey, ObjectMeta, StorageError};
