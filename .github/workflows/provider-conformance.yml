@@ -22,11 +22,8 @@ jobs:
         with:
           path: storage
           persist-credentials: false
-      - name: Install Rust and Azure SDK
-        run: |
-          rustup toolchain install 1.94.0 --profile minimal
-          python3 -m venv "$RUNNER_TEMP/azure-sdk"
-          "$RUNNER_TEMP/azure-sdk/bin/python" -m pip install -r storage/.github/provider-ci/requirements-azure.txt
+      - name: Install Rust
+        run: rustup toolchain install 1.94.0 --profile minimal
       - name: Start disposable Azurite and MinIO
         shell: bash
         env:
@@ -53,7 +50,7 @@ jobs:
         env:
           AXVORA_CI_S3_ACCESS_KEY: axvora-ci-${{ github.run_id }}
           AXVORA_CI_S3_SECRET_KEY: axvora-ci-s3-${{ github.run_id }}-${{ github.run_attempt }}
-        run: '"$RUNNER_TEMP/azure-sdk/bin/python" storage/.github/provider-ci/provider_conformance.py --repo storage'
+        run: cargo run --locked --manifest-path storage/tools/axvora-provider-ci/Cargo.toml -- --repo storage
       - name: Remove disposable providers
         if: always()
         run: |
