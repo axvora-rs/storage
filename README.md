@@ -17,15 +17,22 @@
 
 Streaming object storage contracts, filesystem storage, and opt-in S3/Azure providers for AXVORA.
 
-## Install (0.0.1 line)
+## Install (pin 0.2.1 explicitly)
 
 ```toml
 [dependencies]
-axvora-storage = "0.0.1"      # features: s3, azure
-axvora-integration = "0.0.1"  # outbound signing, retries, HMAC contracts
+axvora-storage = "0.2.1"      # features: s3, azure
+axvora-integration = "0.2.1"  # outbound signing, retries, HMAC contracts
 ```
 
-Requires Rust 1.94 or newer. Pre-1.0: APIs may change between minor releases. There is no GitHub release/tag yet — crates.io is the version record.
+Requires Rust 1.94 or newer. Pre-1.0: APIs may change between minor releases.
+The authoritative ecosystem line is `0.2.1`; pin it explicitly — a bare
+`cargo add` resolves the historical `0.2.0` artifact, a premature release kept
+only for transparency. Until `0.2.1` is published (publication requires
+separate authorization), pin the Git revision. This checkout's history carries
+the local `v0.0.1` tag; see [CHANGELOG.md](CHANGELOG.md) and the
+[version policy](https://github.com/axvora-rs/axvora/blob/master/docs/version-policy.md)
+(branch `master`, unreleased).
 
 ## Local ecosystem build
 
