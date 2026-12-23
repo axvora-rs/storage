@@ -1,7 +1,7 @@
 use super::UploadedPart;
 use jiff::Timestamp;
 mod document;
-use document::{Document, invalid};
+use document::{invalid, Document};
 use sha2::{Digest, Sha256};
 
 use crate::{ObjectKey, ObjectMeta, StorageError};
@@ -189,5 +189,48 @@ mod tests {
             .err()
             .unwrap_or_else(|| panic!("empty upload id must fail"));
         assert!(matches!(err, StorageError::Io { .. }));
+    }
+
+    // SECURITY_AUDIT.md "Isolated parser checks": this mutation (a parser that
+    // silently keeps the last duplicate scalar field) was caught in an isolated
+    // copy but not retained. Keep it as a regression test on the parser itself.
+    #[test]
+    fn duplicate_scalar_field_is_rejected() {
+        let xml = b"<Root><Field>first</Field><Field>second</Field></Root>";
+        let mut doc = Document::open(xml, "Root").unwrap_or_else(|err| panic!("{err}"));
+        let mut slot = None;
+        let result = doc.children(|doc, tag| {
+            if tag == "Field" {
+                doc.field(&mut slot)
+            } else {
+                doc.skip()
+            }
+        });
+        assert!(
+            result.is_err(),
+            "a duplicate scalar field must be rejected, not overwritten"
+        );
+        assert_eq!(slot.as_deref(), Some("first"));
+    }
+
+    // SECURITY_AUDIT.md "Isolated parser checks": accepting a document that
+    // ends mid-element was a surviving mutant. Premature EOF must stay an error.
+    #[test]
+    fn premature_end_of_input_is_rejected() {
+        let xml = b"<Root><Field>partial";
+        let mut doc = Document::open(xml, "Root").unwrap_or_else(|err| panic!("{err}"));
+        let mut slot = None;
+        let result = doc.children(|doc, tag| {
+            if tag == "Field" {
+                doc.field(&mut slot)
+            } else {
+                doc.skip()
+            }
+        });
+        assert!(
+            result.is_err(),
+            "premature end of input must be rejected, not accepted as a value"
+        );
+        assert_eq!(slot, None);
     }
 }
