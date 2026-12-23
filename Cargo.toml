@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/axvora-integration", "crates/axvora-storage"]
+members = [
+    "crates/axvora-integration",
+    "crates/axvora-storage",
+    "tools/axvora-provider-ci",
+]
 
 [workspace.package]
 version = "0.2.1"
