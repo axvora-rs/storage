@@ -1,6 +1,36 @@
 use super::*;
 
 #[tokio::test]
+async fn local_list_rejects_object_budget_overflow() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let store = LocalFileStore::open(dir.path())
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    for index in 0..=local_list::MAX_LOCAL_LIST_OBJECTS {
+        let key =
+            ObjectKey::new(format!("object-{index}")).unwrap_or_else(|error| panic!("{error}"));
+        store
+            .put(&key, None, bytes_stream("data"))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let error = match store.list(None).await {
+        Err(error) => error,
+        Ok(_) => panic!("list must fail closed once the object budget is exceeded"),
+    };
+    assert!(
+        matches!(
+            error,
+            StorageError::Io {
+                operation: "list objects",
+                ..
+            }
+        ),
+        "expected list budget Io error, got {error:?}"
+    );
+}
+
+#[tokio::test]
 async fn staging_does_not_shadow_valid_object_keys() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let store = LocalFileStore::open(dir.path())
@@ -279,4 +309,37 @@ fn keys_reject_traversal_and_absolute_paths() {
     assert!(ObjectKey::new("/absolute").is_err());
     assert!(ObjectKey::new("UPPER").is_err());
     assert!(ObjectKey::new("a//b").is_err());
+}
+
+#[tokio::test]
+#[ignore = "informational timing"]
+async fn timing_local_list_prefix() {
+    use std::time::Instant;
+    // Stay under the test-cfg list budget (`MAX_LOCAL_LIST_OBJECTS` = 3 in tests).
+    let object_count = 3usize;
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let store = LocalFileStore::open(dir.path())
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    for index in 0..object_count {
+        let key = ObjectKey::new(format!("obj-{index}")).unwrap_or_else(|error| panic!("{error}"));
+        store
+            .put(&key, None, bytes_stream("data"))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let iterations = 100usize;
+    let started = Instant::now();
+    for _ in 0..iterations {
+        let listed = store
+            .list(Some("obj-"))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(listed.len(), object_count);
+    }
+    let elapsed = started.elapsed();
+    let per = elapsed / iterations as u32;
+    eprintln!(
+        "timing_local_list_prefix: objects={object_count} iterations={iterations} total={elapsed:?} per_iter={per:?}"
+    );
 }

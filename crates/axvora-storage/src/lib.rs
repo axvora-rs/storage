@@ -23,6 +23,7 @@ use tokio_util::io::ReaderStream;
 
 mod error;
 pub mod lifecycle;
+mod local_list;
 mod local_write;
 pub use error::StorageError;
 
@@ -359,66 +360,13 @@ impl ObjectStore for LocalFileStore {
             }
         }
         let directory = Arc::clone(&self.directory);
-        let mut objects = tokio::task::spawn_blocking(move || {
-            let mut objects = Vec::new();
-            collect(&directory, &mut String::new(), &mut objects)?;
-            Ok::<_, std::io::Error>(objects)
+        let filter_prefix = prefix.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            local_list::list_objects(&directory, filter_prefix.as_deref())
         })
         .await
         .map_err(|error| StorageError::io("list objects", error))?
-        .map_err(|error| StorageError::io("list objects", error))?;
-        if let Some(prefix) = prefix {
-            objects.retain(|object| object.key.starts_with(prefix));
-        }
-        objects.sort_by(|left, right| left.key.cmp(&right.key));
-        Ok(objects)
     }
-}
-
-fn collect(
-    directory: &cap_std::fs::Dir,
-    prefix: &mut String,
-    objects: &mut Vec<ObjectMeta>,
-) -> std::io::Result<()> {
-    for entry in directory.entries()? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if name.eq_ignore_ascii_case(local_write::STAGING_NAME) {
-            continue;
-        }
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() {
-            let child = directory.open_dir(name)?;
-            let original_len = prefix.len();
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(name);
-            collect(&child, prefix, objects)?;
-            prefix.truncate(original_len);
-        } else if file_type.is_file() {
-            let file = directory.open(name)?;
-            let metadata = file.metadata()?;
-            let key = if prefix.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            objects.push(ObjectMeta {
-                key,
-                size: metadata.len(),
-                modified: metadata
-                    .modified()
-                    .ok()
-                    .and_then(|modified| Timestamp::try_from(modified.into_std()).ok()),
-                content_type: None,
-            });
-        }
-    }
-    Ok(())
 }
 
 /// Streams an in-memory byte slice as a single-chunk [`ByteStream`].

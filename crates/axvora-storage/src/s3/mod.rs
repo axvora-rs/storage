@@ -31,6 +31,7 @@ use tokio::sync::{Mutex, Semaphore, oneshot, watch};
 
 use crate::{ByteStream, ObjectKey, ObjectMeta, ObjectStore, StorageError};
 
+mod multipart;
 mod request;
 
 #[cfg(test)]
@@ -466,38 +467,17 @@ impl S3Transport {
             let mut remaining = chunk.as_ref();
             while !remaining.is_empty() {
                 if buffer.len() == part_size {
-                    let active_upload = match upload_id {
-                        Some(upload_id) => upload_id.clone(),
-                        None => {
-                            let new_upload =
-                                self.create_multipart_upload(key, content_type).await?;
-                            *upload_id = Some(new_upload.clone());
-                            if *cancellation.borrow() {
-                                return Err(StorageError::Cancelled);
-                            }
-                            new_upload
-                        }
-                    };
-                    if parts.len() == max_parts {
-                        return Err(StorageError::protocol(
-                            "storage operation",
-                            format!("S3 multipart upload exceeded {max_parts} parts"),
-                        ));
-                    }
-                    let number = parts.len() + 1;
-                    let etag = self
-                        .upload_multipart_part(
-                            key,
-                            &active_upload,
-                            number,
-                            Bytes::from(std::mem::take(&mut buffer)),
-                        )
-                        .await?;
-                    if *cancellation.borrow() {
-                        return Err(StorageError::Cancelled);
-                    }
-                    parts.push(UploadedPart { number, etag });
-                    buffer = Vec::with_capacity(part_size);
+                    self.flush_full_part(
+                        key,
+                        content_type,
+                        upload_id,
+                        &mut buffer,
+                        &mut parts,
+                        part_size,
+                        max_parts,
+                        &cancellation,
+                    )
+                    .await?;
                 }
 
                 let count = (part_size - buffer.len()).min(remaining.len());
@@ -506,25 +486,8 @@ impl S3Transport {
             }
         }
 
-        if let Some(upload_id) = upload_id.as_deref() {
-            if parts.len() == max_parts {
-                return Err(StorageError::protocol(
-                    "storage operation",
-                    format!("S3 multipart upload exceeded {max_parts} parts"),
-                ));
-            }
-            let number = parts.len() + 1;
-            let etag = self
-                .upload_multipart_part(key, upload_id, number, Bytes::from(buffer))
-                .await?;
-            if *cancellation.borrow() {
-                return Err(StorageError::Cancelled);
-            }
-            parts.push(UploadedPart { number, etag });
-            if *cancellation.borrow() {
-                return Err(StorageError::Cancelled);
-            }
-            self.complete_multipart_upload(key, upload_id, &parts)
+        if upload_id.is_some() {
+            self.finish_multipart(key, upload_id, buffer, &mut parts, max_parts, &cancellation)
                 .await?;
         } else {
             if *cancellation.borrow() {

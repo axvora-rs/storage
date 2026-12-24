@@ -20,16 +20,21 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64ct::{Base64, Encoding};
 use futures_util::StreamExt as _;
 use hmac::{Hmac, Mac};
 use jiff::Timestamp;
-use quick_xml::events::Event;
-use quick_xml::{Reader, XmlVersion};
 use sha2::Sha256;
 use url::Url;
 
 use crate::{ByteStream, ObjectKey, ObjectMeta, ObjectStore, StorageError};
+
+mod list;
+mod signing;
+
+pub use list::parse_list_blobs;
+use list::parse_list_page;
+pub use signing::{base64_decode, base64_encode};
+use signing::{block_id, canonical_query, canonical_resource};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -331,57 +336,6 @@ struct SignedContent<'a> {
     extra: &'a [(&'a str, &'a str)],
 }
 
-fn canonical_resource(account: &str, url: &Url, query: &[(String, String)]) -> String {
-    // The encoded URI path is always appended. In path-style Azurite URLs
-    // this intentionally repeats the account name, as required by Shared Key.
-    let mut resource = format!("/{account}{}", url.path());
-    let mut query = query.to_vec();
-    query.sort();
-    for (name, value) in query {
-        resource.push_str(&format!("\n{}:{}", name.to_ascii_lowercase(), value));
-    }
-    resource
-}
-
-fn canonical_query(query: &[(String, String)]) -> String {
-    let mut query = query.to_vec();
-    query.sort();
-    query
-        .into_iter()
-        .map(|(name, value)| format!("{}={}", percent_encode(&name), percent_encode(&value)))
-        .collect::<Vec<_>>()
-        .join("&")
-}
-
-fn percent_encode(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                encoded.push(char::from(byte));
-            }
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
-}
-
-/// Standard base64 with padding (RFC 4648 §4).
-pub fn base64_encode(bytes: &[u8]) -> String {
-    // Keep base64ct's length multiplication in range and padding on the final chunk.
-    const MAX_CHUNK: usize = usize::MAX / 4 / 3 * 3;
-    bytes.chunks(MAX_CHUNK).map(Base64::encode_string).collect()
-}
-
-/// Decodes canonical padded Base64, returning `None` for malformed encodings.
-pub fn base64_decode(value: &str) -> Option<Vec<u8>> {
-    Base64::decode_vec(value).ok()
-}
-
-fn block_id(index: u32) -> String {
-    base64_encode(format!("block-{index:05}").as_bytes())
-}
-
 #[async_trait]
 impl ObjectStore for AzureBlobStore {
     async fn put(
@@ -572,96 +526,6 @@ impl AzureBlobStore {
             .await
             .map(|_| ())
     }
-}
-
-/// Parses a `List Blobs` XML response.
-pub fn parse_list_blobs(xml: &[u8]) -> Result<Vec<ObjectMeta>, StorageError> {
-    parse_list_page(xml).map(|(objects, _)| objects)
-}
-
-fn parse_list_page(xml: &[u8]) -> Result<(Vec<ObjectMeta>, Option<String>), StorageError> {
-    let mut reader = Reader::from_reader(xml);
-    let mut in_blob = false;
-    let mut in_next_marker = false;
-    let mut next_marker = None;
-    let mut field: Option<String> = None;
-    let mut name = String::new();
-    let mut size = 0u64;
-    let mut modified: Option<Timestamp> = None;
-    let mut content_type: Option<String> = None;
-    let mut objects = Vec::new();
-    let mut buffer = Vec::new();
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(element)) => {
-                let element = element.name().as_ref().to_owned();
-                match element.as_str() {
-                    "NextMarker" => in_next_marker = true,
-                    "Blob" => {
-                        in_blob = true;
-                        name.clear();
-                        size = 0;
-                        modified = None;
-                        content_type = None;
-                    }
-                    "Name" | "Content-Length" | "Last-Modified" | "Content-Type" if in_blob => {
-                        field = Some(element);
-                    }
-                    _ => field = None,
-                }
-            }
-            Ok(Event::Text(text)) if in_blob || in_next_marker => {
-                let value = text.xml_content(XmlVersion::Implicit1_0).into_owned();
-                if in_next_marker {
-                    next_marker = Some(value);
-                } else {
-                    match field.as_deref() {
-                        Some("Name") => name = value,
-                        Some("Content-Length") => {
-                            size = value.parse().map_err(|error| {
-                                StorageError::protocol("storage operation", format!(
-                                    "Azure Blob listing returned an invalid content length: {error}"
-                                ))
-                            })?;
-                        }
-                        Some("Last-Modified") => {
-                            modified = jiff::fmt::rfc2822::parse(&value)
-                                .ok()
-                                .map(|zoned| zoned.timestamp())
-                        }
-                        Some("Content-Type") => content_type = Some(value),
-                        _ => {}
-                    }
-                }
-            }
-            Ok(Event::End(element)) => {
-                match element.name().as_ref() {
-                    "NextMarker" => in_next_marker = false,
-                    "Blob" => {
-                        objects.push(ObjectMeta {
-                            key: std::mem::take(&mut name),
-                            size,
-                            modified,
-                            content_type: content_type.take(),
-                        });
-                        in_blob = false;
-                    }
-                    _ => {}
-                }
-                field = None;
-            }
-            Ok(Event::Eof) => break,
-            Err(error) => {
-                return Err(StorageError::protocol(
-                    "parse azure list response",
-                    error.to_string(),
-                ));
-            }
-            _ => {}
-        }
-        buffer.clear();
-    }
-    Ok((objects, next_marker))
 }
 
 #[cfg(test)]
