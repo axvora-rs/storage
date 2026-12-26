@@ -158,8 +158,15 @@ async fn tenant_views_are_isolated_against_minio() -> Result<(), Box<dyn std::er
     let response = request.send().await?;
     assert!(response.status().is_success(), "bucket creation failed");
 
-    let acme = TenantObjectStore::new(S3Store::new(config.clone())?, TenantId::new("acme")?);
-    let globex = TenantObjectStore::new(S3Store::new(config)?, TenantId::new("globex")?);
+    let globex_config = S3Config::new(
+        config.endpoint.clone(),
+        config.region.clone(),
+        config.bucket.clone(),
+        config.credentials.clone(),
+    )?
+    .with_insecure_endpoint();
+    let acme = TenantObjectStore::new(S3Store::new(config)?, TenantId::new("acme")?);
+    let globex = TenantObjectStore::new(S3Store::new(globex_config)?, TenantId::new("globex")?);
     let key = ObjectKey::new("shared/report.txt")?;
 
     acme.put(

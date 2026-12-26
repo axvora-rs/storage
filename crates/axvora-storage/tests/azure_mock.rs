@@ -152,6 +152,14 @@ async fn serve(listener: TcpListener, objects: Objects, blocks: Blocks, requests
             }
             let comp = request.query.get("comp").map(String::as_str);
             match (request.method.as_str(), comp) {
+                ("PUT", Some("container")) => {
+                    let _ = respond(&mut stream, "201 Created", &[], b"").await;
+                }
+                ("PUT", _)
+                    if request.query.get("restype").map(String::as_str) == Some("container") =>
+                {
+                    let _ = respond(&mut stream, "201 Created", &[], b"").await;
+                }
                 ("PUT", Some("block")) => {
                     let id = request
                         .query
@@ -393,4 +401,74 @@ async fn azure_store_streams_blocks_and_round_trips() {
         requests.len(),
         signatures.len()
     );
+}
+
+/// A server that always answers 307 with a cross-host `Location`. With the
+/// default `Policy::none()` the client must surface an error and must not
+/// issue a second request.
+async fn serve_redirect(listener: TcpListener, requests: Requests) {
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        let requests = Arc::clone(&requests);
+        tokio::spawn(async move {
+            let (read_half, mut stream) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            let Ok(request) = read_request(&mut reader).await else {
+                return;
+            };
+            requests
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(request);
+            let _ = respond(
+                &mut stream,
+                "307 Temporary Redirect",
+                &[
+                    (
+                        "Location",
+                        "http://evil.example.test/devstoreaccount1/documents?tenant/acme/secret.txt"
+                            .to_string(),
+                    ),
+                    ("Content-Length", "0".to_string()),
+                ],
+                b"",
+            )
+            .await;
+        });
+    }
+}
+
+#[tokio::test]
+async fn azure_default_policy_rejects_redirect_without_forwarding_credentials() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|error| panic!("{error}"))
+        .port();
+    let requests: Requests = Arc::new(Mutex::new(Vec::new()));
+    tokio::spawn(serve_redirect(listener, Arc::clone(&requests)));
+
+    let key_base64 = base64_encode(b"super-secret-key");
+    let config = AzureBlobConfig::new(
+        format!("http://127.0.0.1:{port}/devstoreaccount1"),
+        "devstoreaccount1",
+        "documents",
+        &key_base64,
+    )
+    .unwrap_or_else(|error| panic!("{error}"))
+    .with_insecure_endpoint();
+    let store = AzureBlobStore::new(config).unwrap_or_else(|error| panic!("{error}"));
+    let key = axvora_storage::ObjectKey::new("tenant/acme/secret.txt")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let result = store.head(&key).await;
+    assert!(
+        result.is_err(),
+        "redirect response must surface as an error"
+    );
+    let seen = requests.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(seen.len(), 1, "client must not follow the redirect");
 }

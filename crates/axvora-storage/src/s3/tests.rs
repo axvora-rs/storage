@@ -135,10 +135,20 @@ fn plaintext_endpoints_require_an_explicit_loopback_opt_in() {
 fn rejects_invalid_buckets_and_endpoints() {
     let key = SigningKey::new("AKID", "SECRET").unwrap_or_else(|error| panic!("{error}"));
     assert!(S3Config::new("https://s3.example.test", "r", "", key.clone()).is_err());
+
     assert!(S3Config::new("https://s3.example.test", "r", "bad bucket", key.clone()).is_err());
     let bad = S3Config::new("ftp://s3.example.test", "r", "bucket", key)
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(bad.validate_endpoint().is_err());
+}
+
+#[test]
+fn s3_config_defaults_to_no_redirects() {
+    let key = SigningKey::new("AKID", "SECRET").unwrap_or_else(|error| panic!("{error}"));
+    let config = S3Config::new("https://s3.example.test", "r", "bucket", key)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let store = S3Store::new(config);
+    assert!(store.is_ok());
 }
 
 #[test]

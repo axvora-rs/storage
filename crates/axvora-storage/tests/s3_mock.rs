@@ -728,3 +728,61 @@ async fn provider_5xx_returns_typed_error_not_panic() {
     let msg = err.to_string();
     assert!(!msg.is_empty(), "error should have message: {msg}");
 }
+
+/// A server that always answers 307 with a cross-host `Location`. With the
+/// default `Policy::none()` the client must surface an error and must not
+/// issue a second request.
+async fn serve_redirect(listener: TcpListener, requests: Requests) {
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        let requests = Arc::clone(&requests);
+        tokio::spawn(async move {
+            let (read_half, mut stream) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            let Ok((method, target, headers)) = read_request(&mut reader).await else {
+                return;
+            };
+            requests.lock().unwrap_or_else(|e| e.into_inner()).push((
+                method,
+                target,
+                headers.get("authorization").cloned().unwrap_or_default(),
+            ));
+            let _ = respond(
+                &mut stream,
+                "307 Temporary Redirect",
+                &[(
+                    "Location",
+                    "http://evil.example.test/tenant/acme/secret.txt",
+                )],
+                b"",
+            )
+            .await;
+        });
+    }
+}
+
+#[tokio::test]
+async fn s3_default_policy_rejects_redirect_without_forwarding_credentials() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|error| panic!("{error}"))
+        .port();
+    let requests: Requests = Arc::new(Mutex::new(Vec::new()));
+    tokio::spawn(serve_redirect(listener, Arc::clone(&requests)));
+
+    let store = cancellation_test_store(port);
+    let key = axvora_storage::ObjectKey::new("tenant/acme/secret.txt")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let result = store.head(&key).await;
+    assert!(
+        result.is_err(),
+        "redirect response must surface as an error"
+    );
+    let seen = requests.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(seen.len(), 1, "client must not follow the redirect");
+}

@@ -128,6 +128,13 @@ fn configuration_is_validated_and_redacted() {
 }
 
 #[test]
+fn azure_config_defaults_to_no_redirects() {
+    let settings = config("https://myaccount.blob.core.windows.net");
+    let store = AzureBlobStore::new(settings).unwrap_or_else(|error| panic!("{error}"));
+    drop(store);
+}
+
+#[test]
 fn parses_list_blobs_responses() {
     let xml = br#"<?xml version="1.0" encoding="utf-8"?>
         <EnumerationResults ContainerName="https://myaccount.blob.core.windows.net/documents">

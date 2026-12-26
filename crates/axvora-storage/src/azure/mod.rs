@@ -185,8 +185,13 @@ impl AzureBlobStore {
         config.validate_endpoint()?;
         let mut config = config;
         config.block_size = config.block_size.clamp(1024, 100 * 1024 * 1024);
+        // Every request is signed for exactly one URL, so following a
+        // redirect would resend stale signed headers to a same-host target
+        // or lose `Authorization` on a cross-host target. Redirects are
+        // therefore surfaced as errors instead of followed.
         let client = reqwest::Client::builder()
             .timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| StorageError::io("build azure client", error))?;
         Ok(Self { config, client })
@@ -321,6 +326,9 @@ impl AzureBlobStore {
                 "azure request",
                 "Azure Blob access denied",
             )),
+            409 => Err(StorageError::InvalidRoot(
+                "Azure Blob resource already exists".to_owned(),
+            )),
             status => Err(StorageError::protocol(
                 "azure request",
                 format!("Azure Blob returned HTTP {status}"),
@@ -336,6 +344,24 @@ struct SignedContent<'a> {
     extra: &'a [(&'a str, &'a str)],
 }
 
+impl AzureBlobStore {
+    /// Creates the configured container when it does not exist yet.
+    ///
+    /// Idempotent: an existing container (`409 Conflict`) is success.
+    /// `put` calls this first so a fresh store works against a provider
+    /// with no pre-created container.
+    pub async fn create_container(&self) -> Result<(), StorageError> {
+        let url = Url::parse(&self.container_url())
+            .map_err(|_| StorageError::InvalidRoot("Azure container URL is invalid".to_owned()))?;
+        let query = [("restype".to_owned(), "container".to_owned())];
+        match self.send("PUT", &url, &query, None, None, &[]).await {
+            Ok(_) => Ok(()),
+            Err(StorageError::InvalidRoot(_)) => Ok(()), // 409: already exists
+            Err(error) => Err(error),
+        }
+    }
+}
+
 #[async_trait]
 impl ObjectStore for AzureBlobStore {
     async fn put(
@@ -344,6 +370,7 @@ impl ObjectStore for AzureBlobStore {
         content_type: Option<&str>,
         mut stream: ByteStream,
     ) -> Result<ObjectMeta, StorageError> {
+        self.create_container().await?;
         let url = Url::parse(&self.blob_url(key))
             .map_err(|_| StorageError::InvalidRoot("Azure blob URL is invalid".to_owned()))?;
         let mut blocks = Vec::new();

@@ -106,8 +106,13 @@ struct UploadedPart {
 impl S3Store {
     pub fn new(config: S3Config) -> Result<Self, StorageError> {
         config.validate_endpoint()?;
+        // Every request is signed for exactly one URL, so following a
+        // redirect would resend stale signed headers/query parameters to a
+        // same-host target or lose `Authorization` on a cross-host target.
+        // Redirects are therefore surfaced as errors instead of followed.
         let client = reqwest::Client::builder()
             .timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| StorageError::io("build s3 client", error))?;
         let max_active_uploads = config.max_active_uploads;
