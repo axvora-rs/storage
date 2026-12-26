@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+Engineering quality & release checkpoint. Patch-line candidate on top of published `0.2.2`.
+
+### Fixed
+
+- Signed S3 and Azure requests now use `redirect::Policy::none()` so a
+  redirect cannot resend stale signed headers to a same-host target or drop
+  `Authorization` on a cross-host target. Azure returns 409 as
+  `InvalidRoot` instead of a generic provider error.
+
+### SemVer
+
+- `cargo semver-checks` vs published `0.2.2`: pass (security fix only).
+
 ## [0.2.2] - 2026-12-24
 
 Foundation Consolidation & Developer Adoption. Packages remain `axvora-storage`, `axvora-integration`.
